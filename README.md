@@ -47,6 +47,12 @@ Tags: `:2`, `:latest`, `:2.MINOR`, `:2.MINOR.PATCH`, plus a unique
 or base image changes. Use the unique build tag or digest to pin an exact image.
 Failed builds or validation do not replace the published image. A publication
 or attestation failure marks the workflow failed; already-pushed tags may exist.
+Attestation runs in a separate job with three attempts and delays of 15 and 30
+seconds. If it still fails, use **Re-run failed jobs** to retry attestation for
+the same immutable image digest without rebuilding or moving tags. A full rerun
+or later scheduled run also attests an unchanged image, so publishing it cannot
+permanently suppress a failed attestation. This may create additional valid
+attestations for a digest that was already signed.
 
 No Cloudflare credentials, access to the home network, or long-lived registry
 password is needed by CI. Actions are pinned to commits; Dependabot proposes

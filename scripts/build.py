@@ -55,6 +55,16 @@ def base_digest(image):
     return inspect_image(image)['RepoDigests'][0]
 
 
+
+def image_digest(image, metadata):
+    repository = image.split('@', 1)[0]
+    for entry in metadata.get('RepoDigests', []):
+        name, separator, digest = entry.partition('@')
+        if name == repository and separator and re.fullmatch(r'sha256:[0-9a-f]{64}', digest):
+            return digest
+    raise RuntimeError(f'No immutable registry digest found for {repository}')
+
+
 def set_outputs(**values):
     output = os.environ.get('GITHUB_OUTPUT')
     if output:
@@ -97,11 +107,16 @@ def main():
         # A missing first image is expected; other build/publish failures still fail CI.
         previous = run('docker', 'pull', target, check=False)
         if previous.returncode == 0:
-            labels = inspect_image(target)['Config'].get('Labels') or {}
+            existing = inspect_image(target)
+            labels = existing['Config'].get('Labels') or {}
             if labels.get(INPUT_LABEL) == fingerprint:
                 print('Upstream versions, base digests and source revision are unchanged.')
-                Path('build-info.json').write_text(json.dumps({**info, 'unchanged': True}, indent=2) + '\n')
-                set_outputs(published='false')
+                digest = image_digest(args.image, existing)
+                info.update(unchanged=True, image=args.image, digest=digest)
+                Path('build-info.json').write_text(json.dumps(info, indent=2) + '\n')
+                # Still provide the immutable subject so a later run can recover
+                # from an attestation failure after a successful image push.
+                set_outputs(published='false', image=args.image, digest=digest)
                 return
     local = 'caddy-build-test:local'
     source = 'https://github.com/' + os.environ.get('GITHUB_REPOSITORY', 'rroller/caddy-cloudflare')
@@ -141,8 +156,7 @@ def main():
             tagged = args.image + ':' + tag
             run('docker', 'tag', local, tagged)
             run('docker', 'push', tagged)
-        digests = inspect_image(args.image + ':' + run_tag)['RepoDigests']
-        digest = next(d.split('@', 1)[1] for d in digests if d.split('@', 1)[0] == args.image)
+        digest = image_digest(args.image, inspect_image(args.image + ':' + run_tag))
         info.update(image=args.image, digest=digest, tags=tags)
         set_outputs(published='true', image=args.image, digest=digest)
     Path('build-info.json').write_text(json.dumps(info, indent=2) + '\n')
